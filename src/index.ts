@@ -40,19 +40,23 @@ function resolveImages(markdown:string, resourceFiles:Map<string, string>) {
 	});
 }
 
-async function convertNote(note:PendingNote, tempDir:string, resourceFiles:Map<string, string>) {
+async function convertNote(note:PendingNote, tempDir:string, resourceFiles:Map<string, string>, installDir:string) {
 	const tempInputPath = join(tempDir, `${note.title}.md`);
 	const markdown = resolveImages(note.body, resourceFiles);
 	await fs.writeFile(tempInputPath, markdown, 'utf8');
+	const luaFilterPath = join(installDir, 'mermaid-filter.lua');
 
 	await new Promise<void>((resolve, reject) => {
 		const proc = spawn('pandoc', [
 			'-f', 'gfm',
 			'-t', 'docx',
+			'--lua-filter', luaFilterPath,
 			'--resource-path', tempDir,
 			'-o', note.outFilePath,
 			tempInputPath,
-		]);
+		], {
+			env: { ...process.env, JOPDOC_TMPDIR: tempDir },
+		});
 		let errorOutput = '';
 		proc.stderr.on('data', data => errorOutput += data.toString());
 		proc.on('error', reject);
@@ -70,6 +74,7 @@ async function convertNote(note:PendingNote, tempDir:string, resourceFiles:Map<s
 joplin.plugins.register({
 	onStart: async function() {
 		console.log('Jopdoc registered...');
+		const installDir = await joplin.plugins.installationDir();
 		let tempDir = '';
 		let pendingNotes:PendingNote[] = [];
 		let resourceFiles = new Map<string, string>();
@@ -107,7 +112,7 @@ joplin.plugins.register({
 			onClose: async (_context:any) => {
 				try {
 					for (const note of pendingNotes) {
-						await convertNote(note, tempDir, resourceFiles);
+						await convertNote(note, tempDir, resourceFiles, installDir);
 					}
 				} finally {
 					await fs.remove(tempDir);
