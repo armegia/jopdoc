@@ -53,6 +53,14 @@ All plugin logic lives in [src/index.ts](src/index.ts). The export lifecycle is 
 - Use `path.join` / `path.resolve` — never manual string concatenation for paths
 - All Joplin lifecycle callbacks are `async`; await all file-system operations
 
+## Known limitations
+
+These are accepted tradeoffs, not open bugs to fix opportunistically:
+
+- **Duplicate title collision** — `safeTitle()` does not dedup. Two notes that normalize to the same title (e.g. across different notebooks) produce the same output path and the later export silently overwrites the earlier one.
+- **Flat output, no notebook folders** — `onProcessItem` for `itemType === 2` (notebooks) only logs; it does not create a subdirectory. All notes land in one flat destination directory regardless of notebook structure.
+- **No custom reference doc** — Pandoc's `--reference-doc` (for custom Word styles/template) is not exposed as an option.
+
 ## Build artifacts (never commit)
 
 `dist/`, `publish/`, and the root-level `.jpl` file are generated outputs.
