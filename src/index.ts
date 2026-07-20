@@ -1,11 +1,10 @@
 import joplin from 'api';
 import { FileSystemItem } from 'api/types';
 import { spawn } from 'child_process';
-import { join } from 'path';
+import { join, extname } from 'path';
 
 const fs = require('fs-extra');
 const os = require('os');
-const path = require('path');
 
 interface PendingNote {
 	body: string;
@@ -17,14 +16,19 @@ function destDir(context:any) {
 	return context.destPath;
 }
 
+// Windows reserves these device names system-wide; a .docx suffix does not make them safe.
+const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
 function safeTitle(title:string) {
-	return title.replace(/[<>:"/\\|?*]/g, '_').replace(/\s+/g, '_').replace(/\.+$/g, '') || 'Untitled';
+	const safe = title.replace(/[<>:"/\\|?*]/g, '_').replace(/\s+/g, '_').replace(/\.+$/g, '') || 'Untitled';
+	return WINDOWS_RESERVED.test(safe) ? `${safe}_` : safe;
 }
 
 function resourceExtension(resource:any, filePath:string) {
-	const extension = resource.file_extension || path.extname(resource.filename || '') || path.extname(filePath);
+	const extension = resource.file_extension || extname(resource.filename || '') || extname(filePath);
 	if (!extension) return '';
-	return `.${extension.replace(/^\./, '').replace(/[^a-zA-Z0-9]/g, '')}`;
+	const clean = extension.replace(/^\./, '').replace(/[^a-zA-Z0-9]/g, '');
+	return clean ? `.${clean}` : '';
 }
 
 function resolveImages(markdown:string, resourceFiles:Map<string, string>) {
@@ -86,15 +90,15 @@ joplin.plugins.register({
 			isNoteArchive: false,
 
 			onInit: async (context:any) => {
-				await fs.mkdirp(destDir(context));
-				tempDir = await fs.mkdtemp(join(os.tmpdir(), 'jopdoc-'));
 				pendingNotes = [];
 				resourceFiles = new Map<string, string>();
+				await fs.mkdirp(destDir(context));
+				tempDir = await fs.mkdtemp(join(os.tmpdir(), 'jopdoc-'));
 			},
 
 			onProcessItem: async (context:any, itemType:number, item:any) => {
 				if (itemType === 2) { // notebooks = itemType 2
-					console.log("Jopdoc - I'm a notebook!");
+					console.log('Jopdoc - I\'m a notebook!');
 				} else if (itemType === 1) { // individual notes = itemType 1
 					const title = safeTitle(item.title);
 					const outFilePath = join(destDir(context), `${title}.docx`);
@@ -105,17 +109,39 @@ joplin.plugins.register({
 
 			onProcessResource: async (_context:any, resource:any, filePath:string) => {
 				const resourceFile = `${resource.id}${resourceExtension(resource, filePath)}`;
-				await fs.copy(filePath, join(tempDir, resourceFile));
-				resourceFiles.set(resource.id, resourceFile);
+				try {
+					await fs.copy(filePath, join(tempDir, resourceFile));
+					resourceFiles.set(resource.id, resourceFile);
+				} catch (err) {
+					console.error(`Jopdoc - Failed to copy resource ${resource.id}: ${err}`);
+				}
 			},
 
 			onClose: async (_context:any) => {
+				// Snapshot and immediately reset shared state so a concurrent/subsequent
+				// export cannot observe stale data.
+				const notes = pendingNotes;
+				const resources = resourceFiles;
+				pendingNotes = [];
+				resourceFiles = new Map<string, string>();
+				const dirToRemove = tempDir;
+				tempDir = '';
+
 				try {
-					for (const note of pendingNotes) {
-						await convertNote(note, tempDir, resourceFiles, installDir);
+					for (const note of notes) {
+						try {
+							await convertNote(note, dirToRemove, resources, installDir);
+						} catch (err) {
+							console.error(`Jopdoc - Failed to export "${note.title}": ${err}`);
+						}
 					}
 				} finally {
-					await fs.remove(tempDir);
+					try {
+						await fs.remove(dirToRemove);
+					} catch (err) {
+						// Log but do not throw; a cleanup failure must not mask export errors.
+						console.warn(`Jopdoc - Failed to remove temp dir: ${err}`);
+					}
 				}
 			},
 		});

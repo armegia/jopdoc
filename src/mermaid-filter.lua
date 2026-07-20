@@ -18,6 +18,11 @@ function CodeBlock(el)
     return nil
   end
 
+  if not tmpdir then
+    io.stderr:write("jopdoc: JOPDOC_TMPDIR is not set; skipping mermaid diagram\n")
+    return nil
+  end
+
   counter = counter + 1
   local basename = "mermaid_" .. counter
   local mmd_path = tmpdir .. sep .. basename .. ".mmd"
