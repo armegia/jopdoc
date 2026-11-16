@@ -38,16 +38,11 @@ All plugin logic lives in [src/index.ts](src/index.ts). The export lifecycle is 
 
 ## Key files
 
-- [src/index.ts](src/index.ts) — entire plugin implementation
-- [src/mermaid-filter.lua](src/mermaid-filter.lua) — Pandoc Lua filter that renders Mermaid diagrams to PNG via mmdc
 - [src/manifest.json](src/manifest.json) — plugin metadata; version must stay in sync with `package.json` (use `npm run updateVersion`)
 - [api/](api/) — Joplin API type declarations, auto-generated; do not hand-edit
-- [webpack.config.js](webpack.config.js) — three-phase build: `buildMain` → `buildExtraScripts` → `createArchive`
-- [plugin.config.json](plugin.config.json) — optional extra scripts list; currently empty
 
 ## Coding conventions
 
-- TypeScript targeting ES2015/CommonJS (see [tsconfig.json](tsconfig.json))
 - Tabs for indentation, semicolons, single quotes
 - `camelCase` for functions/variables, `PascalCase` for types
 - Use `path.join` / `path.resolve` — never manual string concatenation for paths
